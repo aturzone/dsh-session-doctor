@@ -18,6 +18,7 @@ export interface SessionIssue {
   readonly code:
     | 'missing-header'
     | 'invalid-row'
+    | 'event-sequence'
     | 'turn-sequence'
     | 'turn-start-nested'
     | 'turn-end-without-turn'
@@ -168,11 +169,21 @@ export function analyzeEvents(events: readonly EventRow[]): SessionIssue[] {
   const issues: SessionIssue[] = []
   let turn: number | null = null
   let step: number | null = null
+  let expectedSeq: number | undefined = 0
   let nextTurn = 1
   let nextStep = 1
   for (const event of events) {
     const seq = event.seq
     const type = event.type
+    // A single missing event can shift the entire suffix. Report the first
+    // divergence only, but still replay every scope transition at its stored seq.
+    if (expectedSeq !== undefined) {
+      if (seq === expectedSeq) expectedSeq += 1
+      else {
+        issues.push({ code: 'event-sequence', seq, type, detail: `expected seq ${expectedSeq} in the decoded event stream, got ${seq}` })
+        expectedSeq = undefined
+      }
+    }
     switch (type) {
       case 'turn/start': {
         if (turn !== null) issues.push({ code: 'turn-start-nested', seq, type, detail: 'turn/start while a turn is open' })

@@ -14,6 +14,7 @@ session file.
 
 ## What it checks
 
+- a zero-based, gap-free event sequence (`seq`), including duplicates, restarts and missing numbers;
 - turn/step coordinate integrity: `turn/start` / `turn/end` / `step/start` / `step/end` nesting and ordering;
 - step numbering restarting inside one open turn;
 - turn/step-scoped events written outside their scope (`request/header`, `request/context`, `tool/ptc-dispatch-start`,
@@ -22,6 +23,14 @@ session file.
 
 It is a **signature detector aligned with the current V4 reader**, not a full format validator: it does not re-implement
 message payload validation, migrations, or compression framing beyond zstd.
+
+### Reading an `event-sequence` issue
+
+The [V4 reader](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/packages/session/session-format-v3-to-v4/src/validation.ts#L64)
+expects the first event after the header to have `seq: 0`, then `1`, `2`, and so on. For `0, 1, 3, 4`, the scanner
+reports `expected seq 2` at the event storing `3`. It flags only the first divergence per generation, then continues
+checking turn and step rules with the original numbers. Headers and blank lines do not count as events. An earlier
+undecodable row can also shift the decoded index, so check `invalid-row` issues before inferring that events are missing.
 
 ## Install
 
