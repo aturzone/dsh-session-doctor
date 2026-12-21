@@ -338,6 +338,17 @@ async function scanGeneration(
   }
 }
 
+/** Summarize only the hidden suffix. Keep the preview bounded even for repetitive logs. */
+function remainingIssues(issues: readonly SessionIssue[], shown: number): string {
+  const counts = new Map<SessionIssue['code'], number>()
+  for (let i = shown; i < issues.length; i += 1) {
+    const { code } = issues[i]
+    counts.set(code, (counts.get(code) ?? 0) + 1)
+  }
+  const breakdown = Array.from(counts, ([code, count]) => `${code}: ${count}`)
+  return `  … ${issues.length - shown} more (${breakdown.join(', ')})`
+}
+
 /** Render a compact human-readable report. */
 export function formatReport(result: ScanResult): string {
   const lines: string[] = []
@@ -352,7 +363,7 @@ export function formatReport(result: ScanResult): string {
     for (const issue of session.issues.slice(0, 8)) {
       lines.push(`  - seq ${String(issue.seq ?? '?')} ${issue.type ?? ''}: ${issue.code}: ${issue.detail}`)
     }
-    if (session.issues.length > 8) lines.push(`  … ${session.issues.length - 8} more`)
+    if (session.issues.length > 8) lines.push(remainingIssues(session.issues, 8))
   }
   if (suspect.length === 0) lines.push('all scanned generations match the supported reader rules')
   return lines.join('\n')

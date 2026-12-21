@@ -96,6 +96,16 @@ sessions: 2 scanned, 1 with reader-incompatible signatures
   - seq 3 tool/ptc-dispatch: turn-scope: tool/ptc-dispatch outside an open turn
 ```
 
+The CLI and tool show up to eight details per affected generation. If more exist, the last line counts **only the
+omitted issues** by rule in first-seen order. For example, after eight scope errors:
+
+```text
+  … 3 more (turn-scope: 2, step-end-mismatch: 1)
+```
+
+This makes the later step mismatch visible without printing the whole log. Use `--json` for all eleven issues in
+this example, including their individual event coordinates.
+
 ## Limitations
 
 - Only the highest canonical generation per session directory is scanned unless `--all-generations` is passed;
