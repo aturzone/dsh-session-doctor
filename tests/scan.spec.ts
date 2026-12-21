@@ -2,7 +2,7 @@
 
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
 import { analyzeEvents, decodeSessionFile, formatReport, scanSessions } from '../src/scan.ts'
@@ -136,10 +136,10 @@ describe('scanSessions', () => {
       { type: 'turn/start', turn: 1 }, { type: 'turn/end', turn: 1 },
     ))
     const highest = await scanSessions({ sessionsRoot: root })
-    expect(highest.sessions.map(session => session.file.split('/').pop())).toEqual(['session.v4.jsonl'])
+    expect(highest.sessions.map(session => basename(session.file))).toEqual(['session.v4.jsonl'])
     const all = await scanSessions({ sessionsRoot: root, allGenerations: true })
     expect(all.sessions).toHaveLength(2)
-    expect(all.sessions.filter(session => session.issues.length > 0).map(session => session.file.split('/').pop()))
+    expect(all.sessions.filter(session => session.issues.length > 0).map(session => basename(session.file)))
       .toEqual(['session.v3.jsonl'])
   })
 

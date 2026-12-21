@@ -83,6 +83,10 @@ session-doctor [--home <DSH_HOME>] [--sessions-root <dir>] [--json] [--all-gener
 - accepts either the sessions root or one workspace bucket (`--sessions-root .../sessions/--my-project--`);
 - exit codes: `0` clean, `1` suspect generations found, `2` usage/I/O failure. `--json` prints the structured report.
 
+An empty directory is a valid scan. A missing directory, a file in place of a directory, or a missing option value
+exits with code `2` and writes a diagnostic to stderr. For a relative path starting with a dash, use the `=` form
+(e.g. `--sessions-root=--my-project--`).
+
 ## Example output
 
 ```text

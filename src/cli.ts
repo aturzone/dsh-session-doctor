@@ -5,34 +5,9 @@
  * @module dsh-session-doctor/cli
  */
 
-import { formatReport, scanSessions, type ScanOptions } from './scan.ts'
-
-interface Args extends ScanOptions {
-  readonly json: boolean
-}
-
-function parseArgs(argv: readonly string[]): Args {
-  let home: string | undefined
-  let sessionsRoot: string | undefined
-  let json = false
-  let allGenerations = false
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index]
-    switch (arg) {
-      case '--home': home = argv[++index]; break
-      case '--sessions-root': sessionsRoot = argv[++index]; break
-      case '--json': json = true; break
-      case '--all-generations': allGenerations = true; break
-      case '-h': case '--help':
-        process.stdout.write(usage())
-        process.exit(0)
-      default:
-        process.stderr.write(`session-doctor: unknown argument ${String(arg)}\n\n${usage()}`)
-        process.exit(2)
-    }
-  }
-  return { home, sessionsRoot, json, ...allGenerations ? { allGenerations: true } : {} }
-}
+import { join } from 'node:path'
+import { parseArgs } from 'node:util'
+import { defaultHome, formatReport, isDirectory, scanSessions } from './scan.ts'
 
 function usage(): string {
   return [
@@ -42,18 +17,42 @@ function usage(): string {
     'generations whose stored events violate the reader turn/step/scope rules.',
     'By default only the highest generation per session is audited; --all-generations',
     'also validates every retained predecessor.',
+    'Root priority: --sessions-root, --home, $DSH_HOME, then ~/.dsh.',
     'Exit codes: 0 clean, 1 suspect generations found, 2 usage or I/O failure.',
     '',
   ].join('\n')
 }
 
-const args = parseArgs(process.argv.slice(2))
+async function main(): Promise<void> {
+  const { values } = parseArgs({
+    options: {
+      home: { type: 'string' },
+      'sessions-root': { type: 'string' },
+      'all-generations': { type: 'boolean' },
+      json: { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  })
+  if (values.help) {
+    process.stdout.write(usage())
+    return
+  }
+  if (values.home === '') throw new Error('--home requires a non-empty directory path')
+  if (values['sessions-root'] === '') throw new Error('--sessions-root requires a non-empty directory path')
+
+  const sessionsRoot = values['sessions-root'] ?? join(values.home ?? defaultHome(), 'sessions')
+  if (!await isDirectory(sessionsRoot)) throw new Error(`not a sessions directory: ${sessionsRoot}`)
+
+  const result = await scanSessions({ sessionsRoot, allGenerations: values['all-generations'] })
+  const report = values.json ? JSON.stringify(result, undefined, 2) : formatReport(result)
+  process.stdout.write(`${report}\n`)
+  // Let stdout drain even when a large report is piped to another process.
+  process.exitCode = result.sessions.some(session => session.issues.length > 0) ? 1 : 0
+}
+
 try {
-  const result = await scanSessions(args)
-  if (args.json) process.stdout.write(`${JSON.stringify(result, undefined, 2)}\n`)
-  else process.stdout.write(`${formatReport(result)}\n`)
-  process.exit(result.sessions.some(session => session.issues.length > 0) ? 1 : 0)
+  await main()
 } catch (error) {
   process.stderr.write(`session-doctor: ${error instanceof Error ? error.message : String(error)}\n`)
-  process.exit(2)
+  process.exitCode = 2
 }

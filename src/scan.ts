@@ -10,6 +10,7 @@
 
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
+import { homedir } from 'node:os'
 import { zstdDecompressSync } from 'node:zlib'
 
 /** One diagnosed defect in a stored session. */
@@ -237,7 +238,7 @@ export function analyzeEvents(events: readonly EventRow[]): SessionIssue[] {
 export function defaultHome(): string {
   const configured = process.env['DSH_HOME']
   if (configured !== undefined && configured.length > 0) return configured
-  return join(process.env['HOME'] ?? '.', '.dsh')
+  return join(process.env['HOME'] || homedir(), '.dsh')
 }
 
 /**
