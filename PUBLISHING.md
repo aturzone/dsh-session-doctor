@@ -29,7 +29,11 @@ the scoped name. Publishing still needs an npm token with 2FA bypass (owner defe
 
 ## 2. Verify the published path before announcing
 
-- CI green (typecheck, 10 tests, build).
+- CI green (typecheck, unit tests, build and packed-install smoke tests).
+- Before publishing, run `pnpm run build` followed by `pnpm run test:package` with Node 24 and npm on `PATH`.
+  The smoke tests pack the current build and install it offline in a temporary consumer with lifecycle scripts
+  disabled. They use the checkout's installed Harness peers, exercise the installed CLI and load the scoped bundle.
+  This does not publish anything or replace rehearsal against a full Harness profile.
 - 2026-11-11: the Git path was rehearsed against a scratch DSH home at `3da6efc`. The first `add` fails with
   `ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED`; after adding the exact `allowBuilds` key pnpm prints to the profile's
   `pnpm-workspace.yaml`, pnpm runs `prepare` + `prepack` and produces `dist/`. The installed bundle row had kept the
