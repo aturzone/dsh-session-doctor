@@ -9,8 +9,13 @@ one bad event coordinate makes a whole stored session unloadable, and the harnes
 with no way to inspect which signature caused it.
 
 `session-doctor` decodes each canonical `session.vN.jsonl[.zstd]` generation, replays the rules the current reader
-enforces, and names the exact sequence number, event type, and expectation that no longer holds. It never writes to a
-session file.
+enforces, and names the exact line, sequence number, event type and expectation that no longer holds. It never writes
+to a session file.
+
+Both plain and zstd-compressed files are scanned incrementally. The scanner keeps the current row, reader state and
+diagnostics rather than the whole event log. Each row-specific issue includes a one-based `line` in `--json`, counted
+in the decompressed JSONL (including the header and blank lines). This locates broken JSON even when `seq` is missing.
+File-level failures, such as an undecodable frame, have no line number.
 
 ## What it checks
 
@@ -92,8 +97,8 @@ sessions: 2 scanned, 1 with reader-incompatible signatures
 ✗ --demo--/session-bad
   file: …/--demo--/session-bad/session.v4.jsonl
   events: 4, version: 4
-  - seq 2 tool/ptc-dispatch-start: turn-scope: tool/ptc-dispatch-start outside an open turn
-  - seq 3 tool/ptc-dispatch: turn-scope: tool/ptc-dispatch outside an open turn
+  - line 4 seq 2 tool/ptc-dispatch-start: turn-scope: tool/ptc-dispatch-start outside an open turn
+  - line 5 seq 3 tool/ptc-dispatch: turn-scope: tool/ptc-dispatch outside an open turn
 ```
 
 ## Limitations
