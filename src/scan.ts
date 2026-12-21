@@ -11,6 +11,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { zstdDecompressSync } from 'node:zlib'
+import { selectSession, type Generation } from './generations.ts'
 
 /** One diagnosed defect in a stored session. */
 export interface SessionIssue {
@@ -35,7 +36,7 @@ export interface SessionIssue {
   readonly detail: string
 }
 
-/** Result of scanning one session directory's active generation. */
+/** Result of scanning one canonical generation. */
 export interface SessionReport {
   /** Session directory basename. */
   readonly sessionDir: string
@@ -63,7 +64,7 @@ export interface SessionReport {
 export interface ScanResult {
   /** Directory whose session buckets were scanned. */
   readonly sessionsRoot: string
-  /** One report per session directory, sorted by path. */
+  /** One report per selected generation, sorted by session path and then newest first. */
   readonly sessions: readonly SessionReport[]
 }
 
@@ -71,13 +72,12 @@ export interface ScanResult {
 export interface ScanOptions {
   /** Harness home (defaults to `$DSH_HOME` or `~/.dsh`). */
   readonly home?: string
-  /** Session root override; defaults to `<home>/sessions`. */
+  /** Sessions root, workspace bucket or individual session directory; defaults to `<home>/sessions`. */
   readonly sessionsRoot?: string
   /** Audit every retained generation instead of only the highest one per session. */
   readonly allGenerations?: boolean
 }
 
-const SESSION_FILE = /^session\.v(\d+)\.jsonl(\.zstd)?$/
 /** Event types the V4 reader accepts only while a turn is open. */
 const TURN_SCOPED = new Set(['request/header', 'request/context', 'tool/ptc-dispatch-start', 'tool/ptc-dispatch', 'llm/retry'])
 /** Event types the V4 reader accepts only while both a turn and a step are open. */
@@ -241,79 +241,51 @@ export function defaultHome(): string {
 }
 
 /**
- * Scan every workspace bucket below `<home>/sessions` and analyze each session's
- * highest canonical generation.
- * @param options - Home or explicit session-root override.
- * @returns All session reports sorted by path.
+ * Scan a sessions root, one workspace bucket or one session directory. All
+ * canonical generations are at the same depth in each of those layouts.
  */
 export async function scanSessions(options: ScanOptions = {}): Promise<ScanResult> {
   const sessionsRoot = options.sessionsRoot ?? join(options.home ?? defaultHome(), 'sessions')
   const sessions: SessionReport[] = []
-  const children = await directories(sessionsRoot)
-  // Accept either the sessions root (workspace buckets inside) or one workspace
-  // bucket (session directories inside): a child holding a session file means
-  // the given path is already a workspace bucket.
-  if (await containsSessionFile(sessionsRoot, children)) {
-    for (const sessionDir of children) {
-      sessions.push(...await scanSessionDirectory(sessionsRoot, basename(sessionsRoot), sessionDir, options.allGenerations === true))
+  let level = [sessionsRoot]
+
+  // Stop at the first level with canonical files. In particular, never descend
+  // into a selected session's backups or wander up to its siblings.
+  for (let depth = 0; depth <= 2; depth += 1) {
+    const children: string[] = []
+    for (const dir of level) {
+      const entries = await directoryEntries(dir)
+      const session = selectSession(dir, entries, options.allGenerations)
+      if (session) {
+        for (const entry of session.generations) {
+          sessions.push(await scanGeneration(dir, session.workspace, session.sessionDir, entry))
+        }
+      } else if (depth < 2) {
+        for (const entry of entries) {
+          if (entry.isDirectory()) children.push(join(dir, entry.name))
+        }
+      }
     }
-    sessions.sort((left, right) => `${left.workspace}/${left.sessionDir}`.localeCompare(`${right.workspace}/${right.sessionDir}`))
-    return { sessionsRoot, sessions }
-  }
-  for (const workspace of children) {
-    const workspacePath = join(sessionsRoot, workspace)
-    for (const sessionDir of await directories(workspacePath)) {
-      sessions.push(...await scanSessionDirectory(workspacePath, workspace, sessionDir, options.allGenerations === true))
-    }
+    if (sessions.length > 0 || children.length === 0) break
+    level = children
   }
   sessions.sort((left, right) => `${left.workspace}/${left.sessionDir}`.localeCompare(`${right.workspace}/${right.sessionDir}`))
   return { sessionsRoot, sessions }
 }
 
-async function containsSessionFile(root: string, children: readonly string[]): Promise<boolean> {
-  for (const child of children) {
-    try {
-      const names = await readdir(join(root, child))
-      if (names.some(name => SESSION_FILE.test(name))) return true
-    } catch {
-      // Unreadable child: treat as a workspace bucket and let the session scan report it.
-    }
-  }
-  return false
-}
-
-async function directories(path: string): Promise<string[]> {
+async function directoryEntries(path: string) {
   try {
-    const entries = await readdir(path, { withFileTypes: true })
-    return entries.filter(entry => entry.isDirectory()).map(entry => entry.name).sort()
-  } catch {
-    return []
+    return await readdir(path, { withFileTypes: true })
+  } catch (error) {
+    // A missing root or a session removed during discovery has no generations.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw error
   }
-}
-
-async function scanSessionDirectory(
-  workspacePath: string, workspace: string, sessionDir: string, allGenerations: boolean,
-): Promise<SessionReport[]> {
-  const dir = join(workspacePath, sessionDir)
-  let names: string[]
-  try {
-    names = await readdir(dir)
-  } catch {
-    return []
-  }
-  const candidates = names
-    .map(name => SESSION_FILE.exec(name))
-    .filter((match): match is RegExpExecArray => match !== null)
-    .map(match => ({ name: match[0], version: Number(match[1]), compressed: match[2] !== undefined }))
-    .sort((left, right) => right.version - left.version)
-  const chosen = allGenerations ? candidates : candidates.slice(0, 1)
-  if (chosen.length === 0) return []
-  return Promise.all(chosen.map(entry => scanGeneration(dir, workspace, sessionDir, entry)))
 }
 
 async function scanGeneration(
   dir: string, workspace: string, sessionDir: string,
-  chosen: { name: string; version: number; compressed: boolean },
+  chosen: Generation,
 ): Promise<SessionReport> {
   const file = join(dir, chosen.name)
   let bytes: Uint8Array
@@ -343,10 +315,13 @@ export function formatReport(result: ScanResult): string {
   const lines: string[] = []
   const suspect = result.sessions.filter(session => session.issues.length > 0)
   lines.push(`session root: ${result.sessionsRoot}`)
-  lines.push(`sessions: ${result.sessions.length} scanned, ${suspect.length} with reader-incompatible signatures`)
+  const paths = new Set(result.sessions.map(session => `${session.workspace}/${session.sessionDir}`))
+  const unit = paths.size === result.sessions.length ? 'sessions' : 'generations'
+  lines.push(`${unit}: ${result.sessions.length} scanned, ${suspect.length} with reader-incompatible signatures`)
   for (const session of suspect) {
     lines.push('')
-    lines.push(`✗ ${session.workspace}/${session.sessionDir}`)
+    const suffix = unit === 'generations' ? `/${basename(session.file)}` : ''
+    lines.push(`✗ ${session.workspace}/${session.sessionDir}${suffix}`)
     lines.push(`  file: ${session.file}`)
     lines.push(`  events: ${session.eventCount}, version: ${String(session.version ?? '?')}`)
     for (const issue of session.issues.slice(0, 8)) {
@@ -354,7 +329,8 @@ export function formatReport(result: ScanResult): string {
     }
     if (session.issues.length > 8) lines.push(`  … ${session.issues.length - 8} more`)
   }
-  if (suspect.length === 0) lines.push('all scanned generations match the supported reader rules')
+  if (result.sessions.length === 0) lines.push('no canonical session generations found')
+  else if (suspect.length === 0) lines.push('all scanned generations match the supported reader rules')
   return lines.join('\n')
 }
 

@@ -24,15 +24,19 @@ export function apply(ctx: Context): void {
     parameters: {
       sessionsRoot: {
         type: 'string',
-        description: 'Optional absolute sessions directory; defaults to $DSH_HOME/sessions.',
+        description: 'Absolute path to a sessions root, workspace bucket or single session. Defaults to $DSH_HOME/sessions.',
+      },
+      allGenerations: {
+        type: 'boolean',
+        description: 'Include retained older generations. By default only the highest version per session is scanned.',
       },
     },
     output: {
       schema: { type: 'string' },
       render: (_args, value) => [{ type: 'text', text: value }],
     },
-    async execute(args: { sessionsRoot?: string }) {
-      const result = await scanSessions(args.sessionsRoot === undefined ? {} : { sessionsRoot: args.sessionsRoot })
+    async execute({ sessionsRoot, allGenerations }) {
+      const result = await scanSessions({ sessionsRoot, allGenerations })
       return formatReport(result)
     },
   }))

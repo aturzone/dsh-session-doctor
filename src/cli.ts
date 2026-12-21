@@ -40,6 +40,7 @@ function usage(): string {
     '',
     'Scans <DSH_HOME>/sessions (default $DSH_HOME or ~/.dsh) and reports session',
     'generations whose stored events violate the reader turn/step/scope rules.',
+    '--sessions-root accepts a sessions root, one workspace or one session directory.',
     'By default only the highest generation per session is audited; --all-generations',
     'also validates every retained predecessor.',
     'Exit codes: 0 clean, 1 suspect generations found, 2 usage or I/O failure.',

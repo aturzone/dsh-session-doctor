@@ -56,7 +56,14 @@ That allowance executes this package's install-time build, so only install a com
 ## Use as a dsh bundle
 
 The bundle inserts one plugin row; the plugin registers the model-facing `session_doctor` tool, which scans
-`$DSH_HOME/sessions` (or a `sessionsRoot` argument) and returns the same report as the CLI. Read-only.
+`$DSH_HOME/sessions` by default and returns the same read-only report as the CLI. Set `sessionsRoot` to a workspace
+or a single session directory to narrow the scan. Set `allGenerations: true` to include retained predecessors.
+
+For example, to check a single session and its older generations:
+
+```json
+{ "sessionsRoot": "/home/me/.dsh/sessions/--demo--/session-bad", "allGenerations": true }
+```
 
 ### Development overlay (from a checkout)
 
@@ -80,7 +87,12 @@ session-doctor [--home <DSH_HOME>] [--sessions-root <dir>] [--json] [--all-gener
 - defaults to `$DSH_HOME/sessions`, then `~/.dsh/sessions`;
 - audits the highest canonical generation per session by default; `--all-generations` also validates
   every retained predecessor (`session.v3.jsonl` beside `session.v4.jsonl`, …);
-- accepts either the sessions root or one workspace bucket (`--sessions-root .../sessions/--my-project--`);
+- accepts a sessions root, one workspace bucket or one session directory, for example
+  `session-doctor --sessions-root ~/.dsh/sessions/--demo--/session-bad --all-generations`;
+- stops at the first directory level containing canonical regular files (at most two levels below the given path).
+  A direct session scan never includes its siblings or descends into nested backups;
+- follows the [versioned filename rules](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/packages/session/session-format/src/filename.ts):
+  positive safe integers with no leading zeros. Legacy unversioned logs are not scanned;
 - exit codes: `0` clean, `1` suspect generations found, `2` usage/I/O failure. `--json` prints the structured report.
 
 ## Example output
